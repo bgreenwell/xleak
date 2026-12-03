@@ -275,10 +275,14 @@ impl LazySheetData {
         no_header: bool,
     ) -> Vec<Vec<Option<String>>> {
         match &self.source {
-            LazySource::Excel { formula_range, .. } => {
+            LazySource::Excel {
+                range,
+                formula_range,
+            } => {
                 if let Some(formula_range) = formula_range {
                     SheetData::build_formula_grid(
                         formula_range,
+                        range.start().unwrap_or((0, 0)),
                         self.width,
                         start,
                         end - start,
@@ -545,9 +549,12 @@ impl std::fmt::Display for CellValue {
 
 impl SheetData {
     /// Build a formula grid for data rows `start_row..start_row + num_rows`,
-    /// mapping formulas from their absolute sheet positions.
+    /// mapping formulas from their absolute sheet positions. `origin` is the
+    /// sheet position of the value range's first cell: calamine trims empty
+    /// leading rows and columns, so it is not always A1.
     fn build_formula_grid(
         formula_range: &Range<String>,
+        origin: (u32, u32),
         width: usize,
         start_row: usize,
         num_rows: usize,
@@ -559,14 +566,17 @@ impl SheetData {
 
         for (row_offset, formula_row) in formula_range.rows().enumerate() {
             let absolute_row = formula_start.0 as usize + row_offset;
+            let Some(sheet_row) = absolute_row.checked_sub(origin.0 as usize) else {
+                continue; // above the values
+            };
 
             // Sheet row -> data row: with a header, data row i is sheet row
             // i + 1 (the header row has no data row); without one they
             // coincide (#50: the -1 shift used to apply unconditionally).
             let data_row_idx = if no_header {
-                absolute_row
+                sheet_row
             } else {
-                match absolute_row.checked_sub(1) {
+                match sheet_row.checked_sub(1) {
                     Some(idx) => idx,
                     None => continue, // formula on the header row
                 }
@@ -578,8 +588,11 @@ impl SheetData {
 
                 for (col_offset, formula_str) in formula_row.iter().enumerate() {
                     let absolute_col = formula_start.1 as usize + col_offset;
-                    if absolute_col < width && !formula_str.is_empty() {
-                        formula_grid[result_idx][absolute_col] = Some(formula_str.clone());
+                    let Some(col) = absolute_col.checked_sub(origin.1 as usize) else {
+                        continue;
+                    };
+                    if col < width && !formula_str.is_empty() {
+                        formula_grid[result_idx][col] = Some(formula_str.clone());
                     }
                 }
             }
@@ -625,7 +638,8 @@ impl SheetData {
         };
 
         let formulas: Vec<Vec<Option<String>>> = if let Some(ref formula_range) = formula_range {
-            Self::build_formula_grid(formula_range, width, 0, row_count, no_header)
+            let origin = range.start().unwrap_or((0, 0));
+            Self::build_formula_grid(formula_range, origin, width, 0, row_count, no_header)
         } else {
             vec![vec![None; width]; row_count]
         };
@@ -951,5 +965,30 @@ mod tests {
         assert_eq!(grid[0][0].as_deref(), Some("=ROW0"));
         assert_eq!(grid[1][0], None);
         assert_eq!(grid[2][0].as_deref(), Some("=ROW2"));
+    }
+
+    #[test]
+    fn test_formula_alignment_when_values_do_not_start_at_a1() {
+        // Header on B2, values on B3:C4: calamine's value range starts at
+        // (1, 1), while formulas keep their sheet positions.
+        let mut range: Range<Data> = Range::new((1, 1), (3, 2));
+        range.set_value((1, 1), Data::String("qty".into()));
+        range.set_value((1, 2), Data::String("total".into()));
+        range.set_value((2, 1), Data::Int(2));
+        range.set_value((3, 1), Data::Int(4));
+
+        let mut formulas: Range<String> = Range::new((2, 2), (3, 2));
+        formulas.set_value((2, 2), "B3*2".to_string());
+        formulas.set_value((3, 2), "B4*2".to_string());
+
+        let sheet =
+            SheetData::from_range_with_formulas(range.clone(), Some(formulas.clone()), false);
+        assert_eq!(sheet.formulas[0][1].as_deref(), Some("B3*2"));
+        assert_eq!(sheet.formulas[1][1].as_deref(), Some("B4*2"));
+
+        let lazy = LazySheetData::from_range_with_formulas(range, Some(formulas), false);
+        let (_, grid) = lazy.get_rows(0, 2, false);
+        assert_eq!(grid[0][1].as_deref(), Some("B3*2"));
+        assert_eq!(grid[1][1].as_deref(), Some("B4*2"));
     }
 }
