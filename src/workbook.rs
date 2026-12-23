@@ -363,7 +363,14 @@ impl CellValue {
             if let Ok(i) = trimmed.parse::<i64>() {
                 return CellValue::Int(i);
             }
-            if let Ok(fl) = trimmed.parse::<f64>()
+            // A whole number too large for i64, such as a 20-digit SIM number,
+            // stays text: f64 would round it and change its last digits.
+            let is_whole = trimmed
+                .trim_start_matches(['+', '-'])
+                .bytes()
+                .all(|b| b.is_ascii_digit());
+            if !is_whole
+                && let Ok(fl) = trimmed.parse::<f64>()
                 && fl.is_finite()
             {
                 return CellValue::Float(fl);
@@ -794,6 +801,28 @@ mod tests {
         let val = CellValue::Int(18_441_600_422);
         assert_eq!(val.to_raw_string(), "18441600422");
         assert_eq!(val.to_string(), "18,441,600,422");
+    }
+
+    #[test]
+    #[cfg(feature = "csv")]
+    fn test_csv_whole_numbers_keep_all_digits() {
+        let field = |s: &str| CellValue::from_csv_field(s.to_string());
+
+        for digits in ["89014103211118510720", "-12345678901234567890"] {
+            assert_eq!(field(digits).to_raw_string(), digits);
+            assert_eq!(field(digits).to_string(), digits);
+        }
+
+        // Everything that fits is still a number.
+        assert!(matches!(
+            field("9223372036854775807"),
+            CellValue::Int(i64::MAX)
+        ));
+        assert!(matches!(
+            field("12345678901234567890.5"),
+            CellValue::Float(_)
+        ));
+        assert!(matches!(field("1e20"), CellValue::Float(_)));
     }
 
     #[test]
