@@ -45,6 +45,10 @@ pub struct Cli {
     #[arg(long, value_name = "PATH")]
     pub config: Option<PathBuf>,
 
+    /// List sheet names in workbook order, one per line
+    #[arg(long)]
+    pub list_sheets: bool,
+
     /// List all Excel tables in the workbook (.xlsx only)
     #[arg(long)]
     pub list_tables: bool,

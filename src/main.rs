@@ -75,6 +75,13 @@ fn main() -> Result<()> {
         _ => workbook::Workbook::open(&cli.file).context("Failed to open Excel file")?,
     };
 
+    if cli.list_sheets {
+        for name in wb.sheet_names() {
+            println!("{}", utils::sanitize_terminal_text(&name));
+        }
+        return Ok(());
+    }
+
     // Handle table operations (xlsx only)
     if cli.list_tables {
         wb.load_tables()?;
