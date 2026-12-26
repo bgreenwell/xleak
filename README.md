@@ -178,6 +178,9 @@ xleak data.csv --csv-delimiter ";"
 
 #### View a specific sheet
 ```bash
+# List sheet names in workbook order, one per line
+xleak report.xlsx --list-sheets
+
 # By name
 xleak report.xlsx --sheet "Q3 Results"
 

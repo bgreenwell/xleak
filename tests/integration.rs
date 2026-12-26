@@ -150,6 +150,17 @@ fn test_unknown_format_rejected() {
 // =========================================================================
 
 #[test]
+fn test_list_sheets() {
+    let fixture = Path::new(FIXTURE_DIR).join("test_tables.xlsx");
+    let output = run_xleak(&[fixture.to_str().unwrap(), "--list-sheets"]);
+    assert!(output.status.success());
+    assert_eq!(
+        output.stdout,
+        b"ProductsTable\nSalesTable\nEmployeesTable\nUnformattedData\n"
+    );
+}
+
+#[test]
 fn test_display_comprehensive_sheet() {
     let fixture = Path::new(FIXTURE_DIR).join("test_comprehensive.xlsx");
     assert_success(&[fixture.to_str().unwrap(), "--sheet", "DataTypes", "-n", "5"]);
